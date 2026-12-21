@@ -44,34 +44,148 @@ $('.case-actions a').onclick=()=>{selectService(caseKey);study.close()};
     if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)modal.close();
   })
 });
-const deck=$('.deck'),prints=all('.print'),dots=$('.mobile-dots');
-let currentSlide=2;
-function centerSlide(i,instant){
-  if(!compact.matches)return;
-  const slide=prints[i];
-  deck.scrollTo({left:slide.offsetLeft+slide.offsetWidth/2-deck.clientWidth/2,behavior:instant||reduce.matches?'instant':'smooth'});
-}
-function curve(){
-  if(!compact.matches)return;
-  let best=Infinity;
-  prints.forEach((el,i)=>{
-    let dx=(el.offsetLeft+el.offsetWidth/2-deck.scrollLeft-deck.clientWidth/2)/el.offsetWidth;
-    if(Math.abs(dx)<best){best=Math.abs(dx);currentSlide=i}
-    dx=Math.max(-1,Math.min(1,dx));
-    el.style.setProperty('--angle',(-dx*6)+'deg');
-    el.style.setProperty('--offset',(-Math.abs(dx)*17)+'px');
+// The page scroll sets a continuous position on a circular row of real links.
+const deck=$('.deck'),prints=all('.print'),dots=$('.mobile-dots'),showcase=$('#showcase');
+const stage=showcase.querySelector('.showcase-stage'),label=showcase.querySelector('.under > span');
+const count=prints.length,origin=2;
+let currentSlide=origin,position=origin,shift=0,targetShift=0,drag=null,blockClick=0;
+let travel=0,pin=0,viewH=0,raf=0,prior=0;
+const wrap=x=>x-count*Math.floor(x/count);
+const distance=x=>wrap(x+count/2)-count/2;
+const clamp01=x=>Math.min(1,Math.max(0,x));
+function markActive(index){
+  const item=prints[index];
+  if(currentSlide===index&&item.hasAttribute('aria-current'))return;
+  currentSlide=index;
+  prints.forEach((card,i)=>{
+    if(i===index)card.setAttribute('aria-current','true');
+    else card.removeAttribute('aria-current');
+    dots.children[i].setAttribute('aria-pressed',String(i===index));
   });
-  Array.from(dots.children).forEach((d,i)=>d.setAttribute('aria-pressed',String(i===currentSlide)))
+  label.textContent=projects[item.dataset.case].name;
+}
+function scrollPosition(){
+  const y=showcase.getBoundingClientRect().top;
+  const from=Math.min(showcase.offsetTop,viewH*.71);
+  const progress=clamp01((from-y)/Math.max(1,from-pin+travel))*(count-1);
+  const whole=Math.floor(progress),f=progress-whole;
+  // Drift slightly at the centre of a card and accelerate between cards.
+  return origin+whole+f-Math.sin(f*Math.PI*2)*.125;
+}
+function paint(now){
+  raf=0;
+  if(reduce.matches)return;
+  const dt=Math.max(1,Math.min(64,now-(prior||now-16)));
+  prior=now;
+  if(!drag)shift+=(targetShift-shift)*(1-Math.exp(-dt/85));
+  if(Math.abs(targetShift-shift)<.001)shift=targetShift;
+  const next=scrollPosition()+shift;
+  if(position===next && shift===targetShift)return;
+  if(!Number.isFinite(position)||drag?.horizontal)position=next;
+  else position+=(next-position)*(1-Math.exp(-dt/58));
+  if(Math.abs(next-position)<.0004)position=next;
+  const small=compact.matches, narrow=innerWidth<=510;
+  const active=wrap(Math.round(position));
+  markActive(active);
+  prints.forEach((item,i)=>{
+    const d=distance(i-position),a=Math.abs(d),edge=Math.min(1,a),sign=Math.sign(d);
+    const x=small ? d*(narrow?71:63) : 21.45*d+sign*(3.575*edge+32*Math.max(0,a-2)**2);
+    const y=small?-4*edge:-1.49*a*a;
+    const tilt=small?-6*Math.max(-1,Math.min(1,d)):-4.625*d;
+    item.style.setProperty('--travel-x',x.toFixed(4)+'vw');
+    item.style.setProperty('--travel-y',y.toFixed(4)+'vw');
+    item.style.setProperty('--tilt',tilt.toFixed(3)+'deg');
+    if(!small)item.style.setProperty('--panel-w',(26.5-7.15*edge).toFixed(4)+'vw');
+  });
+  if(position!==next||shift!==targetShift)requestPaint();
+}
+function requestPaint(){
+  if(!raf&&!reduce.matches)raf=requestAnimationFrame(paint);
+}
+function centre(index){
+  if(reduce.matches){
+    if(compact.matches)deck.scrollTo({left:prints[index].offsetLeft+(prints[index].offsetWidth-deck.clientWidth)/2,behavior:'instant'});
+    markActive(index);return;
+  }
+  const base=scrollPosition();
+  targetShift+=distance(index-base-targetShift);
+  requestPaint();
+}
+function measureTour(){
+  showcase.classList.toggle('touring',!reduce.matches);
+  if(reduce.matches){
+    label.textContent='Studio concepts';
+    if(!compact.matches){deck.scrollLeft=0;return}
+    centre(currentSlide);
+    return;
+  }
+  deck.scrollLeft=0;
+  viewH=window.innerHeight;
+  pin=Math.max(0,Math.min(viewH*.29,(viewH-stage.offsetHeight)*.42));
+  travel=Math.min(880,Math.max(430,viewH*(compact.matches ? 0.64:.82)));
+  showcase.style.setProperty('--pin',pin+'px');
+  showcase.style.setProperty('--travel',travel+'px');
+  position=NaN;requestPaint();
 }
 prints.forEach((el,i)=>{
   const key=el.dataset.case;
-  el.onclick=e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;e.preventDefault();if(compact.matches&&currentSlide!==i)centerSlide(i,false);else openCase(key)};
-  const dot=document.createElement('button');dot.setAttribute('aria-label','Show '+projects[key].name);
-  dot.onclick=()=>centerSlide(i,false);dots.append(dot);
+  const dot=document.createElement('button');
+  dot.setAttribute('aria-label','Show '+projects[key].name);
+  dot.onclick=()=>centre(i);
+  dots.append(dot);
+  el.onclick=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    e.preventDefault();
+    if(e.detail&&performance.now()<blockClick)return;
+    if(compact.matches&&currentSlide!==i&&e.detail)centre(i);
+    else openCase(key);
+  };
+  el.addEventListener('focus',()=>{if(el.matches(':focus-visible')&&compact.matches&&currentSlide!==i)centre(i)});
 });
-deck.addEventListener('scroll',curve,{passive:true});
-function align(){centerSlide(currentSlide,true);curve()}
-window.addEventListener('resize',align);align();
+deck.addEventListener('scroll',()=>{
+  if(!reduce.matches||!compact.matches)return;
+  const middle=deck.scrollLeft+deck.clientWidth/2;
+  const closest=prints.reduce((a,b)=>Math.abs(a.offsetLeft+a.offsetWidth/2-middle)<Math.abs(b.offsetLeft+b.offsetWidth/2-middle)?a:b);
+  markActive(prints.indexOf(closest));
+},{passive:true});
+deck.addEventListener('pointerdown',e=>{
+  if(reduce.matches||!e.isPrimary||e.button!==0)return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,initial:shift,horizontal:false};
+});
+deck.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.horizontal){
+    if(Math.max(Math.abs(dx),Math.abs(dy))<8)return;
+    if(Math.abs(dx)<=Math.abs(dy)){drag=null;return}
+    drag.horizontal=true;deck.setPointerCapture(e.pointerId);
+  }
+  shift=targetShift=drag.initial-dx/(innerWidth*(compact.matches ? 0.67:.24));
+  requestPaint();
+});
+function release(e){
+  if(!drag||drag.id!==e.pointerId)return;
+  if(drag.horizontal){
+    blockClick=performance.now()+320;
+    const movement=shift-drag.initial;
+    const original=Math.round(scrollPosition()+drag.initial);
+    const to=Math.abs(movement)>.14?original+Math.sign(movement)*Math.max(1,Math.round(Math.abs(movement))):original;
+    centre(to);
+  }
+  drag=null;requestPaint();
+}
+deck.addEventListener('pointerup',release);
+deck.addEventListener('pointercancel',release);
+deck.addEventListener('dragstart',e=>{if(!reduce.matches)e.preventDefault()});
+window.addEventListener('scroll',requestPaint,{passive:true});
+let lastW=innerWidth,lastH=innerHeight;
+window.addEventListener('resize',()=>{
+  if(innerWidth===lastW&&compact.matches&&Math.abs(innerHeight-lastH)<125)return;
+  lastW=innerWidth;lastH=innerHeight;measureTour()
+});
+reduce.addEventListener('change',measureTour);
+window.addEventListener('pageshow',measureTour);
+measureTour();
 // The showreel and its scrubber use one 14-second timeline.
 const cuts=[
  ['arc','Web development','<img src="arch.webp" alt=""><div class="picture"><img src="arch.webp" alt=""></div><strong>Form<br>meets<br>function.</strong>'],

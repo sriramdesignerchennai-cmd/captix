@@ -54,10 +54,16 @@ form.addEventListener('submit',e=>{
     const field=form.elements[key];
     if(!field.value.trim()){field.setCustomValidity('Please fill in this field.');field.reportValidity();return}
   }
-  const message=['Hi Captix, I’m '+values.get('person').trim()+'.','Service: '+choice.value,'My project: '+values.get('brief').trim()].join('\n');
+  const lines=['Hi Captix, I’m '+values.get('person').trim()+'.','Service: '+choice.value,'My project: '+values.get('brief').trim()];
+  const articleTitle=$('.article-page h1');
+  if(articleTitle)lines.push('Guide I read: '+articleTitle.textContent);
+  const message=lines.join('\n');
   record('whatsapp_brief_click',choice.value);
   window.open('https://wa.me/918754557908?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
 });
 form.oninput=e=>e.target.setCustomValidity('');
 form.hidden=false;
 document.documentElement.classList.add('js');
+
+const articleLink=$('.guide-chat');
+if(articleLink)articleLink.addEventListener('click',()=>record('whatsapp_click',choice.value));
