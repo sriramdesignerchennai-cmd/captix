@@ -303,4 +303,3 @@ scopeAction.addEventListener('click',()=>{
   suggestBrief($('#panel-arch').dataset.service,draft);
   record('sample_scope_selected',choice.value);
 });
-$('header .talk').addEventListener('click',()=>record('whatsapp_click'));

@@ -39,13 +39,25 @@ function referrerType(){
     return host===location.hostname?'internal':'external';
   }catch {return 'unknown'}
 }
-// Keep event data in the current page. Never include the brief, name, query string or phone number.
+// Keep customer-entered values out of analytics.
 function record(event,service=''){
   window.dataLayer=window.dataLayer||[];
   window.dataLayer.push({event,page:document.body.dataset.page,service,source:referrerType()});
 }
 record('captix_page_view');
-$('.whatsapp').addEventListener('click',()=>record('whatsapp_click'));
+// A click opens WhatsApp. It does not confirm a message was sent.
+function trackWhatsApp(placement){
+  if (typeof window.gtag !== 'function') return;
+  try {
+    window.gtag('event', 'whatsapp_click', {button_location: placement});
+  } catch {
+    // A tracking failure must never block the enquiry.
+  }
+}
+document.querySelectorAll('a[href^="https://wa.me/"]').forEach(link=>{
+  const placement=link.closest('header')?'header':link.matches('.guide-chat')?'article':'contact';
+  link.addEventListener('click',()=>trackWhatsApp(placement));
+});
 form.addEventListener('focusin',()=>record('brief_start'),{once:true});
 form.addEventListener('submit',e=>{
   e.preventDefault();
@@ -58,12 +70,9 @@ form.addEventListener('submit',e=>{
   const articleTitle=$('.article-page h1');
   if(articleTitle)lines.push('Guide I read: '+articleTitle.textContent);
   const message=lines.join('\n');
-  record('whatsapp_brief_click',choice.value);
+  trackWhatsApp('quote_form');
   window.open('https://wa.me/918754557908?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
 });
 form.oninput=e=>e.target.setCustomValidity('');
 form.hidden=false;
 document.documentElement.classList.add('js');
-
-const articleLink=$('.guide-chat');
-if(articleLink)articleLink.addEventListener('click',()=>record('whatsapp_click',choice.value));
