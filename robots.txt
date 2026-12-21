@@ -4,4 +4,4 @@ Allow: /
 User-agent: OAI-SearchBot
 Allow: /
 
-Sitemap: https://captix-studio.ardentshrimp128.chatgpt.site/sitemap.xml
+Sitemap: https://captix.netlify.app/sitemap.xml
